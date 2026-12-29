@@ -1,7 +1,7 @@
 // Hero: light travelling between the city lights in the picture, a slow glow at the sunrise and the
 // night sky above it. Decorative. It pauses off screen and holds one frame with reduced motion.
 (() => {
-const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+const paused = () => document.documentElement.classList.contains('paused');
 
 /* Points are pixels in hero.webp (1983 x 793). peak is the height of the arc's top. */
 const PICTURE = 1983;
@@ -112,7 +112,7 @@ window.BoltigerHero = (hero) => {
   let raf = 0, last = 0, visible = false, sky, skyKey;
 
   function draw(now) {
-    const time = reduceMotion.matches ? 3.4 : (now - start) / 1000;
+    const time = paused() ? 3.4 : (now - start) / 1000;
     const show = Math.min(1, time / 1.2);
     const width = canvas.clientWidth, height = canvas.clientHeight;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -215,12 +215,17 @@ window.BoltigerHero = (hero) => {
     play();
   }
   function play() {
-    if (!raf && visible && !document.hidden && !reduceMotion.matches) raf = requestAnimationFrame(frame);
+    if (!raf && visible && !document.hidden && !paused()) raf = requestAnimationFrame(frame);
   }
   const redraw = () => draw(performance.now());
   new ResizeObserver(redraw).observe(hero);
   if (!picture.complete) picture.addEventListener('load', redraw, { once: true });
   new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; play(); }).observe(hero);
   document.addEventListener('visibilitychange', play);
+  document.addEventListener('motionchange', () => {
+    if (raf) cancelAnimationFrame(raf);
+    raf = 0;
+    if (!paused()) play();
+  });
 };
 })();

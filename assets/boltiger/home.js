@@ -1,6 +1,31 @@
 (() => {
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
+const paused = () => document.documentElement.classList.contains('paused');
+
+function initMotion(root) {
+  const button = root.querySelector('.motion');
+  const sync = (stop) => {
+    document.documentElement.classList.toggle('paused', stop);
+    button.setAttribute('aria-label', stop ? '播放页面动效' : '暂停页面动效');
+    button.querySelector('path').setAttribute('d', stop ? 'M5 3l12 7L5 17z' : 'M5 4h3v12H5zm7 0h3v12h-3z');
+    document.dispatchEvent(new Event('motionchange'));
+  };
+  button.hidden = false;
+  button.addEventListener('click', () => sync(!paused()));
+  reduceMotion.addEventListener('change', () => sync(reduceMotion.matches));
+  sync(reduceMotion.matches);
+  const count = root.querySelector('#count');
+  const start = performance.now();
+  function tick(now) {
+    const progress = Math.min(1, Math.max(0, (now - start) / 700));
+    const value = paused() ? 500 : Math.round(500 * (1 - (1 - progress) ** 3));
+    count.textContent = String(value);
+    if (value < 500) requestAnimationFrame(tick);
+  }
+  if (!paused()) requestAnimationFrame(tick);
+}
+
 /* Header: clear over the hero, solid once content passes under it */
 function initHeader(root) {
   const header = root.querySelector('.site-header'), marker = root.querySelector('h1');
@@ -15,6 +40,10 @@ function initHeader(root) {
   const mark = (current) => links.forEach((link) => (link === current ? link.setAttribute('aria-current', 'true') : link.removeAttribute('aria-current')));
   const read = () => {
     const line = window.innerHeight * .25;
+    if (window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2) {
+      mark(sections[0][0]);
+      return;
+    }
     const atTop = hero.getBoundingClientRect().top >= header.getBoundingClientRect().top - 1;
     const found = !atTop && sections.find(([, section]) => {
       const box = section.getBoundingClientRect();
@@ -31,8 +60,6 @@ function initHeader(root) {
   root.addEventListener('click', (event) => {
     const link = event.target.closest('a[href^="#"]');
     if (!link) return;
-    if (link.getAttribute('href') === '#') event.preventDefault(); // page not built yet: stay here
-    if (link.getAttribute('href') === '#' && !links.includes(link)) return;
     held = true;
     mark(links.includes(link) ? link : links.find((other) => other.hash.length > 1 && other.hash === link.hash));
     release();
@@ -45,6 +72,9 @@ function initHeader(root) {
     toggle.setAttribute('aria-expanded', String(open));
   };
   toggle.addEventListener('click', () => set(!header.classList.contains('open')));
+  header.addEventListener('focusout', (event) => {
+    if (event.relatedTarget && !header.contains(event.relatedTarget)) set(false);
+  });
   // any link closes the menu, and so does a click outside the header
   document.addEventListener('click', (event) => { if (event.target.closest('a') || !header.contains(event.target)) set(false); });
   header.addEventListener('keydown', (event) => {
@@ -68,9 +98,9 @@ const STEPS = {
     { hold: 2500, hub: '统一采购，增加 Token', lit: 3, text: everyone('已到位'), down: 'all', level: { busy: 80, idle: 56, steady: 62 } },
   ],
   move: [
-    { hold: 2700, hub: '先调闲置额度', text: { busy: '额度紧张', idle: '额度闲置', steady: '正常使用' }, up: 'idle', down: 'busy', level: { busy: 97, idle: 26, steady: 56 } },
-    { hold: 2000, hub: '闲置额度用起来了', text: { busy: '已补充', idle: '已调出', steady: '正常使用' }, level: { busy: 72, idle: 60, steady: 56 } },
-    { hold: 2900, hub: '不够再增加 Token', lit: 2, text: { busy: '已增加', idle: '已调出', steady: '正常使用' }, down: 'busy', level: { busy: 54, idle: 60, steady: 56 } },
+    { hold: 2700, hub: '优先调配闲置额度', text: { busy: '额度紧张', idle: '额度闲置', steady: '正常使用' }, up: 'idle', down: 'busy', level: { busy: 97, idle: 26, steady: 56 } },
+    { hold: 2000, hub: '已完成跨团队调配', text: { busy: '已补充', idle: '已调出', steady: '正常使用' }, level: { busy: 72, idle: 60, steady: 56 } },
+    { hold: 2900, hub: '按需补充 Token', lit: 2, text: { busy: '已增加', idle: '已调出', steady: '正常使用' }, down: 'busy', level: { busy: 54, idle: 60, steady: 56 } },
   ],
 };
 const TRAVEL = 1050;
@@ -114,7 +144,7 @@ function initFlow(section) {
 
   function show() {
     const step = STEPS[mode][index];
-    const still = reduceMotion.matches;
+    const still = paused() || !visible;
     flow.dataset.mode = mode;
     hub.querySelector('p').textContent = step.hub;
     sources.forEach((source, i) => source.classList.toggle('lit', i === step.lit));
@@ -145,7 +175,7 @@ function initFlow(section) {
   function play() {
     clearTimeout(timer);
     show();
-    if (visible && !reduceMotion.matches) timer = setTimeout(next, STEPS[mode][index].hold);
+    if (visible && !paused()) timer = setTimeout(next, STEPS[mode][index].hold);
   }
   function next() {
     index += 1;
@@ -156,7 +186,7 @@ function initFlow(section) {
     play();
   }
   // with reduced motion a mode holds the step where Token is added
-  const start = (name) => { mode = name; index = reduceMotion.matches ? STEPS[name].length - 1 : 0; play(); };
+  const start = (name) => { mode = name; index = paused() ? STEPS[name].length - 1 : 0; play(); };
 
   cards.forEach((card) => card.addEventListener('click', () => { chosen = true; start(card.dataset.mode); }));
   new IntersectionObserver(([entry]) => {
@@ -165,25 +195,29 @@ function initFlow(section) {
     else clearTimeout(timer);
   }, { threshold: .4 }).observe(flow);
   new ResizeObserver(place).observe(flow);
+  document.addEventListener('motionchange', () => start(mode));
   start('buy');
 }
 
-/* The site has no server: the form writes the e-mail and the visitor sends it. Not every computer has
-   a mail program, so the text is copied too and the note says what to do with it. */
+// Creating a draft does not mean a message was sent.
 function initForm(form) {
-  const contact = form.querySelector('.field input'), status = form.querySelector('.status');
-  contact.addEventListener('input', () => contact.setCustomValidity(contact.value && !contact.value.trim() ? '请填写联系方式' : ''));
+  const contact = form.querySelector('.field input');
+  const status = form.querySelector('.status');
+  form.addEventListener('input', () => {
+    status.textContent = '';
+    contact.setCustomValidity(contact.value && !contact.value.trim() ? '请填写联系方式' : '');
+  });
   form.addEventListener('submit', (event) => {
     event.preventDefault();
-    const lines = [...new FormData(form)].map(([name, value]) => `${name}：${value.trim()}`);
-    const tell = (text) => { status.textContent = text; };
-    const copied = navigator.clipboard ? navigator.clipboard.writeText(lines.join('\n')) : Promise.reject();
-    copied.then(() => tell('没有弹出邮箱？内容已复制，粘贴发到下面的邮箱即可'), () => tell('没有弹出邮箱？请直接写信到下面的邮箱'));
-    window.location.href = `mailto:hello@ccbox.org?subject=${encodeURIComponent('获取 AI 算力降本方案')}&body=${encodeURIComponent(lines.join('\r\n'))}`;
+    const lines = [...new FormData(form)].map(([name, value]) => name + '：' + value.trim());
+    const body = encodeURIComponent(lines.join('\r\n'));
+    status.textContent = '请在邮件应用中发送。若未弹出，请先设置默认邮件应用，再重新提交。';
+    window.location.href = form.action + '?subject=' + encodeURIComponent('获取 AI 算力降本方案') + '&body=' + body;
   });
 }
 
 window.initBoltiger = (root) => {
+  initMotion(root);
   initHeader(root);
   initFlow(root.querySelector('#solution'));
   initForm(root.querySelector('form'));
