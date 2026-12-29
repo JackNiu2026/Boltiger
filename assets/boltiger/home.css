@@ -208,11 +208,15 @@ h3 { font-size: 20px; font-weight: 600; line-height: 1.5; }
 .status:not(:empty) + .note { display: none; }
 
 /* Partners */
-#partners h2 { font-size: 28px; text-align: center; }
-.partners { display: grid; grid-template-columns: repeat(6, 1fr); gap: 48px 24px; margin-top: 48px; }
+#partners .shell { max-width: 1320px; }
+#partners h2 { font-size: clamp(32px, 2.8vw, 36px); text-align: center; }
+.partners { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 64px 28px; margin-top: 60px; }
 .partners li { display: grid; place-items: center; }
-.partners img { display: block; opacity: .78; transition: opacity .3s; }
+.partners img { display: block; width: auto; height: 32px; max-width: 100%; object-fit: contain; opacity: .78; transition: opacity .3s; }
 .partners img:hover { opacity: 1; }
+@media (max-width: 1100px) {
+  .partners { grid-template-columns: repeat(4, minmax(0, 1fr)); row-gap: 50px; }
+}
 
 /* Footer */
 .site-footer { margin-top: 96px; padding: 40px 0 44px; border-top: 1px solid var(--line); font-size: 14px; color: var(--muted); }
@@ -256,8 +260,6 @@ h3 { font-size: 20px; font-weight: 600; line-height: 1.5; }
   .reasons li { display: flex; gap: 20px; padding: 24px; }
   .reasons .icon { margin-bottom: 0; }
   .contact { grid-template-columns: 1fr; gap: 44px; }
-  .partners { grid-template-columns: repeat(4, 1fr); }
-  .partners img { max-width: 100%; object-fit: contain; }
   .header-actions .small { padding: 0 12px; font-size: 13px; }
 }
 @media (max-width: 700px) {
@@ -308,9 +310,9 @@ h3 { font-size: 20px; font-weight: 600; line-height: 1.5; }
   .card { padding: 24px 18px; }
   .choices span { font-size: min(14px, 3.55vw); }
   .compare .phrase { display: block; }
-  #partners h2 { font-size: 24px; }
-  .partners { grid-template-columns: 1fr 1fr; gap: 30px 16px; margin-top: 34px; }
-  .partners img { width: auto; height: 22px; }
+  #partners h2 { font-size: 28px; }
+  .partners { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 40px 20px; margin-top: 44px; }
+  .partners img { height: 27px; }
   .site-footer { margin-top: 84px; padding: 34px 0 calc(28px + env(safe-area-inset-bottom)); }
   .footer-main { display: flex; flex-direction: column; align-items: flex-start; gap: 18px; }
   .footer-main nav { margin: 0; justify-content: flex-start; gap: 4px 16px; }
