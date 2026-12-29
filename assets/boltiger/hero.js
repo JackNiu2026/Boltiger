@@ -18,8 +18,7 @@ const TAIL = 48;
 
 const horizon = (x) => 359 + (x - 950) ** 2 * 1.6e-4;
 
-/* The sky is drawn once per size: many faint stars, few bright ones, denser along a dim Milky Way,
-   and lost near the sunrise and the lit air. Only the brightest shimmer. */
+// Cache the dust and most distant stars. Closer stars vary independently in brightness.
 const STAR_COLOURS = ['176, 200, 255', '205, 220, 255', '244, 246, 255', '244, 246, 255', '255, 240, 218', '255, 214, 176'];
 const smooth = (t) => { const x = Math.min(1, Math.max(0, t)); return x * x * (3 - 2 * x); };
 const mix = (a, b, t) => a + (b - a) * t;
@@ -56,14 +55,16 @@ function makeSky(width, height, dpr, { left, top, scale, calm }) {
   canvas.height = Math.round(depth * dpr);
   const ctx = canvas.getContext('2d');
 
-  const step = 8, haze = document.createElement('canvas');
+  const step = 4, haze = document.createElement('canvas');
   haze.width = Math.ceil(width / step);
   haze.height = Math.ceil(depth / step);
   const hazeCtx = haze.getContext('2d'), pixels = hazeCtx.createImageData(haze.width, haze.height);
   for (let y = 0, i = 0; y < haze.height; y++) {
     for (let x = 0; x < haze.width; x++, i += 4) {
       const light = milky(x * step, y * step);
-      pixels.data.set([112, 126, 214, light * clear(x * step, y * step) * 15 + random()], i);
+      const grain = cloud(x * .061 + 17, y * .061);
+      const density = light * clear(x * step, y * step) * (9 + 33 * grain ** 1.6);
+      pixels.data.set([105 + 48 * grain, 124 + 23 * grain, 212, density + random()], i);
     }
   }
   hazeCtx.putImageData(pixels, 0, 0);
@@ -72,21 +73,22 @@ function makeSky(width, height, dpr, { left, top, scale, calm }) {
   ctx.scale(dpr, dpr);
 
   const bright = [];
-  for (let n = Math.round(width * depth / 150); n > 0; n--) {
+  for (let n = Math.round(width * depth / 93); n > 0; n--) {
     const x = random() * width, y = random() * depth;
     const pick = random(), power = Math.min(1, (.045 * (random() + .0001) ** -.56));
-    if (pick > .2 + .8 * milky(x, y) ** 1.4) continue;
-    let alpha = clear(x, y) * Math.min(1, .12 + power * 1.5);
-    if (y < 64 || (x > calm.left && x < calm.right && y > calm.top && y < calm.bottom)) {
-      if (power > .2) continue; // no bright star beside the words
-      alpha *= .5;
-    }
+    if (pick > .22 + .78 * milky(x, y) ** 1.65) continue;
+    let alpha = clear(x, y) * Math.min(1, .18 + power * 1.65);
+    // Fade the star field gradually underneath the type, including on narrow screens.
+    const edge = Math.max(calm.left - x, x - calm.right, calm.top - y, y - calm.bottom);
+    const quiet = smooth((edge + 24) / 88);
+    alpha *= (.38 + quiet * .62) * (y < 64 ? .52 : 1);
+    if (power > .24 && (quiet < .5 || y < 64)) continue;
     if (alpha < .03) continue;
-    const star = { x, y, alpha, size: .42 + power * .95, colour: STAR_COLOURS[Math.floor(random() * STAR_COLOURS.length)], pace: .5 + random() * 1.1, phase: random() * 7 };
-    if (power > .42 && alpha > .3) bright.push(star);
+    const star = { x, y, alpha, size: .43 + power * .8, colour: STAR_COLOURS[Math.floor(random() * STAR_COLOURS.length)], pace: .5 + random() * 1.1, phase: random() * 7 };
+    if (power > .19 && alpha > .21) bright.push(star);
     else paintStar(ctx, star, alpha);
   }
-  return { canvas, depth, bright };
+  return { canvas, depth, bright, calm };
 }
 
 function paintStar(ctx, { x, y, size, colour }, alpha) {
@@ -104,23 +106,70 @@ function paintStar(ctx, { x, y, size, colour }, alpha) {
   ctx.fill();
 }
 
+// Draw a single short-lived trail away from the text. Its tail tapers as the head burns out.
+function meteorPath(width, calm, time) {
+  const side = Math.random() < .5 ? -1 : 1;
+  const gap = Math.max(0, calm.left - 24);
+  const above = gap < 175;
+  const dx = Math.min(310, (above ? width : gap) * (.52 + Math.random() * .35));
+  const dy = above ? Math.min(47, dx * .24) : dx * (.35 + Math.random() * .38);
+  const x = above ? width * .5 + side * dx * .46 : width * .5 + side * (width * .5 - gap + dx);
+  const y = above ? calm.top - dy - 14 : 78 + Math.random() * Math.max(0, calm.bottom - dy - 110);
+  return { time, x, y, dx: -side * dx, dy, duration: .78 + Math.random() * .48 };
+}
+
+function drawMeteor(ctx, path, progress) {
+  const { x, y, dx, dy } = path;
+  const distance = Math.hypot(dx, dy);
+  const length = distance * Math.min(progress, .47);
+  if (length < 1) return;
+  ctx.save();
+  ctx.translate(x + dx * progress, y + dy * progress);
+  ctx.rotate(Math.atan2(dy, dx));
+  ctx.globalAlpha = smooth(progress / .28) * smooth((1 - progress) / .45);
+  const streak = ctx.createLinearGradient(-length, 0, 0, 0);
+  streak.addColorStop(0, 'rgba(118,152,255,0)');
+  streak.addColorStop(.65, 'rgba(163,199,255,.48)');
+  streak.addColorStop(1, 'rgba(242,249,255,.98)');
+  ctx.fillStyle = streak;
+  ctx.beginPath();
+  ctx.moveTo(-length, 0);
+  ctx.lineTo(0, -.86);
+  ctx.lineTo(0, .86);
+  ctx.fill();
+  paintStar(ctx, { x: 0, y: 0, size: 1.32, colour: '207, 229, 255' }, .94);
+  ctx.restore();
+}
+
 window.BoltigerHero = (hero) => {
   const canvas = hero.querySelector('.hero-lights');
   const picture = hero.querySelector('.hero-earth');
   const ctx = canvas.getContext('2d');
-  const start = performance.now();
+  const frameBox = hero.querySelector('.earth-frame');
+  if (!ctx) return;
   let raf = 0, last = 0, visible = false, sky, skyKey;
+  let time = 0, nextMeteor = 3 + Math.random() * 2, meteor;
+  let rotation = 0, target = 0;
+  const reset = () => { target = 0; };
+  hero.addEventListener('pointermove', (event) => {
+    if (event.pointerType !== 'mouse' || paused()) return;
+    const box = hero.getBoundingClientRect();
+    const offset = (event.clientX - box.left) / box.width * 2 - 1;
+    target = Math.max(-1, Math.min(1, offset)) * .0034;
+  }, { passive: true });
+  hero.addEventListener('pointerleave', reset);
+  window.addEventListener('blur', reset);
 
-  function draw(now) {
-    const time = paused() ? 3.4 : (now - start) / 1000;
-    const show = Math.min(1, time / 1.2);
+  function draw(delta = 0) {
+    const show = .78 + .22 * smooth(time / 1.2);
     const width = canvas.clientWidth, height = canvas.clientHeight;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     if (canvas.width !== Math.round(width * dpr) || canvas.height !== Math.round(height * dpr)) {
       canvas.width = Math.round(width * dpr);
       canvas.height = Math.round(height * dpr);
     }
-    const box = canvas.getBoundingClientRect(), earth = picture.getBoundingClientRect();
+    if (!width || !height) return;
+    const box = canvas.getBoundingClientRect(), earth = frameBox.getBoundingClientRect();
     const zoom = box.width / width || 1;
     const left = (earth.left - box.left) / zoom, top = (earth.top - box.top) / zoom;
     const scale = earth.width / zoom / PICTURE;
@@ -134,19 +183,45 @@ window.BoltigerHero = (hero) => {
       skyKey = key;
       const words = [...hero.querySelectorAll('h1, .hero-copy')].map((el) => el.getBoundingClientRect());
       const calm = {
-        left: width / 2 - 350, right: width / 2 + 350,
+        left: (words[0].left - box.left) / zoom, right: (words[0].right - box.left) / zoom,
         top: (words[0].top - box.top) / zoom, bottom: (words[1].bottom - box.top) / zoom,
       };
       sky = makeSky(width, height, dpr, { left, top, scale, calm });
+      meteor = null;
     }
     ctx.globalAlpha = show;
-    ctx.drawImage(sky.canvas, 0, 0, width, sky.depth);
+    const drift = 8 * Math.sin(time * .024);
+    ctx.drawImage(sky.canvas, drift - 9, 0, width + 18, sky.depth);
+    ctx.save();
+    ctx.translate(drift * 1.4, 0);
     for (const star of sky.bright) {
-      const shimmer = Math.sin(time * star.pace + star.phase) * Math.sin(time * star.pace * .37 + star.phase * 2);
-      paintStar(ctx, star, star.alpha * (.86 + .14 * shimmer));
+      const phase = time * star.pace + star.phase;
+      const pulse = .63 * Math.sin(phase) + .37 * Math.sin(phase * 2.67 + star.phase);
+      paintStar(ctx, star, star.alpha * (.8 + .36 * pulse));
     }
+    ctx.restore();
     ctx.globalAlpha = 1;
+    if (!paused() && time >= nextMeteor) {
+      meteor = meteorPath(width, sky.calm, time);
+      nextMeteor = time + 11 + Math.random() * 13;
+    }
+    if (meteor) {
+      const p = (time - meteor.time) / meteor.duration;
+      if (p < 1) drawMeteor(ctx, meteor, p);
+      else meteor = null;
+    }
 
+    // The visible limb has a radius of about 3125 source pixels. Keep the image and
+    // all geographic overlays centred on that same off-screen pivot (50%, 439%).
+    if (rotation !== target) {
+      rotation = mix(rotation, target, 1 - Math.exp(-delta * 4.5));
+      if (Math.abs(target - rotation) < .000002) rotation = target;
+      picture.style.transform = rotation ? 'rotate(' + rotation + 'rad)' : '';
+    }
+    const [cx, cy] = place([PICTURE / 2, 793 * 4.39]);
+    ctx.translate(cx, cy);
+    ctx.rotate(rotation);
+    ctx.translate(-cx, -cy);
     const [sx, sy] = place(SUN), reach = 330 * scale;
     const glow = ctx.createRadialGradient(sx, sy, 0, sx, sy, reach);
     glow.addColorStop(0, `rgba(255, 205, 225, ${.17 + .11 * Math.sin(time * .8)})`);
@@ -209,23 +284,33 @@ window.BoltigerHero = (hero) => {
   function frame(now) {
     raf = 0;
     if (now - last >= 30) {
+      const delta = last ? Math.min((now - last) / 1000, .1) : 0;
       last = now;
-      draw(now);
+      time += delta;
+      draw(delta);
     }
     play();
   }
   function play() {
-    if (!raf && visible && !document.hidden && !paused()) raf = requestAnimationFrame(frame);
+    if (!visible || document.hidden || paused()) {
+      if (raf) cancelAnimationFrame(raf);
+      raf = last = 0;
+    } else if (!raf) raf = requestAnimationFrame(frame);
   }
-  const redraw = () => draw(performance.now());
+  const redraw = () => draw();
   new ResizeObserver(redraw).observe(hero);
   if (!picture.complete) picture.addEventListener('load', redraw, { once: true });
   new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; play(); }).observe(hero);
   document.addEventListener('visibilitychange', play);
   document.addEventListener('motionchange', () => {
-    if (raf) cancelAnimationFrame(raf);
-    raf = 0;
-    if (!paused()) play();
+    if (paused()) {
+      reset();
+      meteor = null;
+      rotation = 0;
+      picture.style.transform = '';
+      draw();
+    }
+    play();
   });
 };
 })();
